@@ -8,11 +8,11 @@ pub const Engine = struct {
     renderer: Renderer,
     is_running: bool,
 
-    pub fn init(allocator: std.mem.Allocator) !Engine {
+    pub fn init(allocator: std.mem.Allocator, io: std.Io) !Engine {
         var window = try Window.init(800, 600, "Zig 2D Engine");
 
         // Pass the window into the renderer so it can bind the surface
-        const renderer = try Renderer.init(allocator, &window);
+        const renderer = try Renderer.init(allocator, io, &window);
 
         return Engine{
             .allocator = allocator,

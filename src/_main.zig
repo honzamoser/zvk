@@ -52,9 +52,28 @@ pub fn main(init: std.process.Init) !void {
 
     const instance = try vkb.createInstance(&create_info, null);
 
-    // Load instance-level functions
     const vki = vk.InstanceWrapper.load(instance, pfnGetInstanceProcAddr);
     defer vki.destroyInstance(instance, null);
+
+    // 4.5 Create a Native Windows Window
+    const hinstance = GetModuleHandleA(null) orelse return error.NoInstance;
+
+    // 0x10CF0000 = WS_VISIBLE | WS_OVERLAPPEDWINDOW
+    const hwnd = CreateWindowExA(0, "STATIC", "Zig Vulkan Window", 0x10CF0000, 100, 100, 800, 600, null, null, hinstance, null) orelse return error.WindowCreationFailed;
+
+    // Create the Vulkan Surface
+    const surface_create_info = vk.Win32SurfaceCreateInfoKHR{
+        .flags = .{},
+        .hinstance = @ptrCast(hinstance),
+        .hwnd = @ptrCast(hwnd),
+    };
+
+    const surface = try vki.createWin32SurfaceKHR(instance, &surface_create_info, null);
+    defer vki.destroySurfaceKHR(instance, surface, null);
+
+    std.debug.print("Win32 Window and Vulkan Surface Created!\n", .{});
+
+    // Load instance-level functions
 
     // 5. Select a Physical Device (GPU)
     var device_count: u32 = 0;
