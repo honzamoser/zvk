@@ -2,3 +2,5 @@
 zig-out/
 zig-pkg/
 *.o
+src/shaders/frag.spv
+src/shaders/vert.spv
