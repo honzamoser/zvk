@@ -85,6 +85,9 @@ pub const Renderer = struct {
 
     extent: vk.Extent2D,
 
+    vertex_shader: vk.ShaderModule,
+    fragment_shader: vk.ShaderModule,
+
     image_available_semaphores: [MAX_FRAMES_IN_FLIGHT]vk.Semaphore,
     render_finished_semaphores: [MAX_FRAMES_IN_FLIGHT]vk.Semaphore,
     in_flight_fences: [MAX_FRAMES_IN_FLIGHT]vk.Fence,
@@ -118,10 +121,10 @@ pub const Renderer = struct {
 
         try self._create_swapchain(self.graphics_family, self.present_family);
 
-        const vert_shader = try self._create_shader_module("src/shaders/vert.spv");
-        const frag_shader = try self._create_shader_module("src/shaders/frag.spv");
+        self.vertex_shader = try self._create_shader_module("src/shaders/vert.spv");
+        self.fragment_shader = try self._create_shader_module("src/shaders/frag.spv");
 
-        try self._create_graphics_pipeline(vert_shader, frag_shader);
+        try self._create_graphics_pipeline(self.vertex_shader, self.fragment_shader);
 
         try self._upload_quad(&vertices, &indices);
         try self._init_signals();
@@ -423,7 +426,10 @@ pub const Renderer = struct {
 
         // 9. Get Swapchain Images
         var swapchain_image_count: u32 = 0;
+
         _ = try self.vkd.getSwapchainImagesKHR(self.device, self.swapchain, &swapchain_image_count, null);
+
+        std.log.debug("Allocating {d} images", .{swapchain_image_count});
 
         const swapchain_images = try self.allocator.alloc(vk.Image, swapchain_image_count);
 
@@ -662,9 +668,7 @@ pub const Renderer = struct {
             .api_version = vk.API_VERSION_1_2.toU32(),
         };
 
-        const layers = [_][*:0]const u8{
-            "VK_LAYER_KHRONOS_validation",
-        };
+        const layers = [_][*:0]const u8{"VK_LAYER_KHRONOS_validation"};
 
         const extensions = [_][*:0]const u8{
             "VK_KHR_surface",
@@ -687,13 +691,18 @@ pub const Renderer = struct {
     fn _create_shader_module(self: *Renderer, path: []const u8) !vk.ShaderModule {
         // Read the file into a buffer
         const cwd: std.Io.Dir = std.Io.Dir.cwd();
+        const cwd_path = try cwd.realPathFileAlloc(self.io, ".", self.allocator);
+        const shader_path = try std.fs.path.join(self.allocator, &[_][]const u8{ cwd_path, path });
+
+        std.log.debug("{s}", .{shader_path});
+
         const file_handle = try cwd.openFile(self.io, path, .{});
         var reader = file_handle.reader(self.io, &.{});
         const file_size = try reader.getSize();
 
         std.debug.print("Loaded shader with size of {d} \n", .{file_size});
 
-        const buffer = try self.allocator.allocSentinel(u8, file_size, 0);
+        const buffer = try self.allocator.alignedAlloc(u8, .@"4", file_size);
 
         defer self.allocator.free(buffer);
         _ = try reader.interface.readSliceAll(buffer);
@@ -713,17 +722,33 @@ pub const Renderer = struct {
 
     pub fn deinit(self: *Renderer) void {
         _ = FreeLibrary(self.vk_lib);
-        // Destroy things in the REVERSE order of creation.
-        // e.g., self.vkd.destroyCommandPool(self.device, self.command_pool, null);
-        // ...
-        // self.vki.destroySurfaceKHR(self.instance, self.surface, null);
-        // self.vki.destroyInstance(self.instance, null);
+
+        // Deinit semaphores and fences
+        for (0..MAX_FRAMES_IN_FLIGHT) |i| {
+            self.vkd.destroySemaphore(self.device, self.image_available_semaphores[i], null);
+            self.vkd.destroySemaphore(self.device, self.render_finished_semaphores[i], null);
+            self.vkd.destroyFence(self.device, self.in_flight_fences[i], null);
+        }
+
+        // Deinit vertex and index buffer
+        self.vkd.destroyBuffer(self.device, self.vertex_buffer, null);
+        self.vkd.destroyBuffer(self.device, self.index_buffer, null);
+
+        // Deinit graphics pipeline
+        self.vkd.destroyPipelineLayout(self.device, self.pipeline_layout, null);
+        self.vkd.destroyPipeline(self.device, self.graphics_pipeline, null);
+
+        // Deinit shader modules
+        self.vkd.destroyShaderModule(self.device, self.vertex_shader, null);
+        self.vkd.destroyShaderModule(self.device, self.fragment_shader, null);
+
+        self.vki.destroyInstance(self.instance, null);
     }
 
-    fn _get_frame_synchronization(self: *Renderer) !std.meta.Tuple(&.{ vk.Semaphore, vk.Semaphore, vk.Fence }) {
-        const image_available_semaphore = self.image_available_semaphores[self.current_frame];
-        const render_finished_semaphore = self.render_finished_semaphores[self.current_frame];
-        const in_flight_fence = self.in_flight_fences[self.current_frame];
+    fn _get_frame_synchronization(self: *Renderer, frame: usize) !std.meta.Tuple(&.{ vk.Semaphore, vk.Semaphore, vk.Fence }) {
+        const image_available_semaphore = self.image_available_semaphores[frame];
+        const render_finished_semaphore = self.render_finished_semaphores[frame];
+        const in_flight_fence = self.in_flight_fences[frame];
 
         return .{ image_available_semaphore, render_finished_semaphore, in_flight_fence };
     }
@@ -731,7 +756,7 @@ pub const Renderer = struct {
     pub fn beginFrame(self: *Renderer) !u32 {
         // Acquire the next image index from the swapchain (timeout is max u64)
 
-        const image_sem, const render_sem, const in_flight_fence = try self._get_frame_synchronization();
+        const image_sem, const render_sem, const in_flight_fence = try self._get_frame_synchronization(self.current_frame);
 
         const fences = [_]vk.Fence{in_flight_fence};
         _ = try self.vkd.waitForFences(self.device, &fences, vk.Bool32.true, std.math.maxInt(u64));
@@ -739,11 +764,10 @@ pub const Renderer = struct {
 
         const image_index = (try self.vkd.acquireNextImageKHR(self.device, self.swapchain, std.math.maxInt(u64), image_sem, .null_handle)).image_index;
 
-        // try self.vkd.resetCommandBuffer(self.command_buffer, .{});
-
         // Record Commands
 
         const command_buffer = self.command_buffers[self.current_frame];
+        try self.vkd.resetCommandBuffer(command_buffer, .{});
 
         const begin_info = vk.CommandBufferBeginInfo{
             .flags = .{},

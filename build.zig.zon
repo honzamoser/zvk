@@ -33,6 +33,7 @@
     // internet connectivity.
     .dependencies = .{
         .vulkan = .{ .url = "https://api.github.com/repos/Snektron/vulkan-zig/tarball/zig-0.16-compat", .hash = "vulkan-0.0.0-r7Ytx7N9AwD7IZt5_XNHtkJ4G9qY0pCH-cpcOsbL8wzD" },
+        .sdl3 = .{ .url = "https://codeberg.org/7Games/zig-sdl3/archive/master.tar.gz", .hash = "sdl3-0.2.2-NmT1Q0ZUKgCxQv6PXwCIbr_MKILJYAgDWv1YhClnS4XH" },
     },
     .paths = .{
         "build.zig",
