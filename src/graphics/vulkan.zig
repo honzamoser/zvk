@@ -436,7 +436,7 @@ pub const Renderer = struct {
         _ = try self.vkd.getSwapchainImagesKHR(self.device, self.swapchain, &swapchain_image_count, swapchain_images.ptr);
 
         // 10. Create Image Views
-        const swapchain_image_views = try self.allocator.alloc(vk.ImageView, swapchain_image_count);
+        self.image_views = try self.allocator.alloc(vk.ImageView, swapchain_image_count);
         // Remember to destroy these later!
         // In a real app, don't defer here; store these in your engine state struct.
 
@@ -456,7 +456,7 @@ pub const Renderer = struct {
                 },
             };
 
-            swapchain_image_views[i] = try self.vkd.createImageView(self.device, &img_create_info, null);
+            self.image_views[i] = try self.vkd.createImageView(self.device, &img_create_info, null);
         }
 
         std.debug.print("Created {} ImageViews!\n", .{swapchain_image_count});
@@ -509,7 +509,7 @@ pub const Renderer = struct {
         // 12. Create Framebuffers
         self.framebuffers = try self.allocator.alloc(vk.Framebuffer, swapchain_image_count);
 
-        for (swapchain_image_views, 0..) |view, i| {
+        for (self.image_views, 0..) |view, i| {
             const attachments = [_]vk.ImageView{view};
 
             const framebuffer_info = vk.FramebufferCreateInfo{
@@ -720,7 +720,9 @@ pub const Renderer = struct {
         return try self.vkd.createShaderModule(self.device, &create_info, null);
     }
 
-    pub fn deinit(self: *Renderer) void {
+    pub fn deinit(self: *Renderer) !void {
+        _ = try self.vkd.deviceWaitIdle(self.device);
+
         _ = FreeLibrary(self.vk_lib);
 
         // Deinit semaphores and fences
@@ -728,20 +730,31 @@ pub const Renderer = struct {
             self.vkd.destroySemaphore(self.device, self.image_available_semaphores[i], null);
             self.vkd.destroySemaphore(self.device, self.render_finished_semaphores[i], null);
             self.vkd.destroyFence(self.device, self.in_flight_fences[i], null);
+            self.vkd.destroyFramebuffer(self.device, self.framebuffers[i], null);
+            self.vkd.destroyImageView(self.device, self.image_views[i], null);
         }
 
         // Deinit vertex and index buffer
         self.vkd.destroyBuffer(self.device, self.vertex_buffer, null);
         self.vkd.destroyBuffer(self.device, self.index_buffer, null);
 
+        self.vkd.freeMemory(self.device, self.vertex_memory, null);
+        self.vkd.freeMemory(self.device, self.index_memory, null);
+
         // Deinit graphics pipeline
         self.vkd.destroyPipelineLayout(self.device, self.pipeline_layout, null);
         self.vkd.destroyPipeline(self.device, self.graphics_pipeline, null);
+        self.vkd.destroyRenderPass(self.device, self.render_pass, null);
 
         // Deinit shader modules
         self.vkd.destroyShaderModule(self.device, self.vertex_shader, null);
         self.vkd.destroyShaderModule(self.device, self.fragment_shader, null);
 
+        self.vkd.destroyCommandPool(self.device, self.command_pool, null);
+
+        self.vkd.destroySwapchainKHR(self.device, self.swapchain, null);
+        self.vki.destroySurfaceKHR(self.instance, self.surface, null);
+        self.vkd.destroyDevice(self.device, null);
         self.vki.destroyInstance(self.instance, null);
     }
 

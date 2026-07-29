@@ -1,3 +1,4 @@
 # Master todo
 
-- [ ] Create de-initialization logic
+- [ ] (sort of) Create de-initialization logic
+  - [X] Done for the renderer

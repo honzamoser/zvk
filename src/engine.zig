@@ -32,7 +32,7 @@ pub const Engine = struct {
     }
 
     pub fn deinit(self: *Engine) void {
-        self.renderer.deinit();
+        self.renderer.deinit() catch std.log.err("Could not deinitialize renderer.", .{});
         self.window.deinit();
         self.sdl_window.deinit();
         sdl3.quit(sdl3.InitFlags{ .video = true, .events = true });
